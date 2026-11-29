@@ -3,3 +3,10 @@ runs/
 node_modules/
 __pycache__/
 .DS_Store
+.venv/
+.env
+.env.*
+models/
+*.safetensors
+*.gguf
+local-results/

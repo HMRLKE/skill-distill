@@ -23,7 +23,7 @@ Run layout (RUN is any directory, e.g. runs/<task>):
   iters/NN/tK/      workspace/, trace/, prompt.md, run.sh, exit_code, evidence/, verdict.json
   ledger.jsonl      one line per verdict, and the user's final decision
 """
-import argparse, datetime as dt, html, json, os, shutil, subprocess, sys, time
+import argparse, datetime as dt, html, json, os, re, shlex, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -131,7 +131,7 @@ def cmd_trial(a):
     shutil.copytree(run / "skill", it / "skill")
     session = cfg["tmux"]
     if sh(["tmux", "has-session", "-t", session], timeout=10).returncode:
-        sh(["tmux", "new-session", "-d", "-s", session, "-n", "ledger", f"tail -F {run}/ledger.jsonl"], timeout=10)
+        sh(["tmux", "new-session", "-d", "-s", session, "-n", "ledger", f"tail -F {shlex.quote(str(run / 'ledger.jsonl'))}"], timeout=10)
     prompt = (run / "prompt.md").read_text().rstrip() + SKILL_POINTER.format(name=cfg["name"])
     for k in range(1, a.k + 1):
         t = it / f"t{k}"
@@ -144,18 +144,22 @@ def cmd_trial(a):
         (t / "prompt.md").write_text(prompt)
         env = {"WORKSPACE": t / "workspace", "PROMPT_FILE": t / "prompt.md", "MODEL": cfg["model"],
                "TRACE_DIR": t / "trace", "STUDENT_ARGS": cfg["student_args"], "TRACK_EXEMPT": "1", **cfg["env"]}
-        exports = "\n".join(f"export {k}={json.dumps(str(v))}" for k, v in env.items())
+        if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) for k in env):
+            raise SystemExit("invalid environment variable name")
+        exports = "\n".join(f"export {k}={shlex.quote(str(v))}" for k, v in env.items())
+        qt = shlex.quote(str(t))
+        qadapter = shlex.quote(str(ADAPTERS / (cfg['adapter'] + '.sh')))
         secs = int(cfg["timeout_min"] * 60)
         (t / "run.sh").write_text(f"""#!/usr/bin/env bash
 {exports}
-date -Iseconds > {t}/started_at
-perl -e 'alarm {secs}; exec @ARGV' bash {ADAPTERS}/{cfg['adapter']}.sh 2>&1 | tee {t}/stdout.log
-echo ${{PIPESTATUS[0]}} > {t}/exit_code
-date -Iseconds > {t}/ended_at
-echo "== trial done (exit $(cat {t}/exit_code)) =="
+date -Iseconds > {qt}/started_at
+perl -e 'alarm {secs}; exec @ARGV' bash {qadapter} 2>&1 | tee {qt}/stdout.log
+echo ${{PIPESTATUS[0]}} > {qt}/exit_code
+date -Iseconds > {qt}/ended_at
+echo "== trial done (exit $(cat {qt}/exit_code)) =="
 """)
         win = f"i{n:02d}-t{k}"
-        r = sh(["tmux", "new-window", "-d", "-t", session, "-n", win, f"bash {t}/run.sh; sleep 86400"], timeout=10)
+        r = sh(["tmux", "new-window", "-d", "-t", session, "-n", win, f"bash {shlex.quote(str(t / 'run.sh'))}"], timeout=10)
         if r.returncode:
             raise SystemExit(f"tmux failed: {r.stderr}")
         print(f"started {session}:{win}  ->  {t}")
@@ -232,6 +236,9 @@ def cmd_evidence(a):
         return
     n = a.iter or last_iter(run)
     for t in trial_dirs(run, n):
+        if not (t / "exit_code").exists():
+            print(f"i{n:02d}/{t.name}: {state(t)}; evidence deferred until exit")
+            continue
         rc = collect(t / "workspace", t / "evidence", checks, t / "trace" / "session.jsonl")
         tj = t / "evidence" / "trace.json"
         s = json.loads(tj.read_text()) if tj.exists() else {}

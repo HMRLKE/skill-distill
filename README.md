@@ -1,5 +1,9 @@
 # skill-distill
 
+This fork adds [local Ollama/MLX invoice-skill evaluation](docs/LOCAL-INVOICES.md),
+including an isolated PDF decision harness and independent artifact checks.
+The original operator workflow is documented below.
+
 A frontier model did a task well. Can an open-weight model do the same task, given the right instructions?
 
 `skill-distill` is a skill for Claude Code or Codex (the **teacher**). You call it at the end of a good
