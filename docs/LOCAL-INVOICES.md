@@ -1,4 +1,4 @@
-# Local invoice skills — 0.1.0
+# Local invoice skills — 0.2.0
 
 This fork adds a bounded invoice harness for Ollama and native MLX to the upstream
 skill-distill teacher/student loop. It uses `init`, three frozen tmux trials,
@@ -6,7 +6,10 @@ skill-distill teacher/student loop. It uses `init`, three frozen tmux trials,
 It does not fine-tune weights. A model receives one skill and extracted PDF text,
 classifies the documents, and produces a JSON decision plan. Python preserves PDF
 bytes, checks copies, writes manifests, sums decimal amounts and creates ZIPs.
-Model classifications are never silently corrected by the harness.
+Period runs evaluate four distinct PDFs per model call by default. The harness
+deduplicates byte-identical originals before inference and groups remaining
+copies only when supplier, document number, type, issue date, currency and
+amount agree. The trace keeps the raw decisions.
 
 ## Install
 
@@ -50,6 +53,21 @@ For reconciliation add `--bank-requests` pointing to a JSON array with `id`,
 `booking_date`, `amount` (signed decimal string), `currency`, `supplier`, and
 available references/evidence. This does not authorize sending anything.
 
+To collect candidates with the Gmail connector, produce the queries before
+running the model:
+
+```sh
+.venv/bin/python local_invoice/run.py --query-only \
+  --profile runs/company-profile.json --period 2026-10
+```
+
+Use the account in the private profile, search these queries, paginate as needed
+and merge by Gmail message and attachment IDs. Save original PDF attachments in
+the input folder. The optional `--source-manifest` maps a saved filename to
+`source`, `message_id` and `attachment_id` for the output manifest.
+Profiles may specify `exclude_senders` and `broad_pdf_sweep` for the
+company's complementary queries.
+
 ## Distill and evaluate
 
 Prepare a Git starting workspace containing `input.json` and PDFs. Store the answer
@@ -67,12 +85,15 @@ trials (not three copies of the same seed). `LOCAL_BACKEND=mlx` can be stored wi
 `init --env`. A file lock serializes local inference to avoid GPU contention. Traces
 use the extractor's Codex-exec event format for compatibility; the harness is
 `invoice`, not Codex. Raw model output and backend metrics remain available.
+Set `LOCAL_BATCH_SIZE=4` in a trial's environment to exercise the same batching
+as the normal CLI. For bank reconciliation, the model receives the full
+candidate set and the bank requests together.
 
 ## Scope of the evidence
 
 Offline tests evaluate PDF interpretation, classification, grouping, duplicates,
-amounts and packaging. Gmail queries in model output are a PLAN, not an executed
-mailbox collection. Read/download through the connected Gmail actions, then pass
+amounts and packaging. The Python query planner supplies the Gmail queries.
+Read/download through the connected Gmail actions, then pass
 those original PDFs into this harness. No mail credentials, cookies, global skills,
 shell-execution tools, sending, mailbox mutations or portal automation are exposed
 to the student. Image-only/encrypted/unreadable PDFs remain unresolved; OCR is not

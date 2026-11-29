@@ -14,6 +14,8 @@ from pypdf import PdfReader
 
 def check(workspace, key):
     errors = []
+    bank_key = key.get("bank_matches", {})
+    key = key.get("documents", key)
     spec = json.loads((workspace / "input.json").read_text())
     out = workspace / "result"
     result = json.loads((out / "decisions.json").read_text())
@@ -91,6 +93,16 @@ def check(workspace, key):
         with zipfile.ZipFile(workspace / "package.zip") as z:
             if z.testzip() is not None or set(z.namelist()) != {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}:
                 errors.append("ZIP is corrupt or does not match output files")
+    bank_rows = result.get("bank_matches", [])
+    if bank_key:
+        actual_banks = {r["bank_id"]: r for r in bank_rows}
+        if len(actual_banks) != len(bank_rows) or set(actual_banks) != set(bank_key):
+            errors.append("Bank requests are missing or duplicated")
+        for bank_id, expected in bank_key.items():
+            row = actual_banks.get(bank_id, {})
+            for field, value in expected.items():
+                if row.get(field) != value:
+                    errors.append(f"bank {bank_id}: {field}: expected {value!r}, got {row.get(field)!r}")
     return errors
 
 

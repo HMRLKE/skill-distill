@@ -10,9 +10,47 @@ from unittest.mock import patch
 from local_invoice.agent import bounded, extract, materialize, parse_json, validate
 from local_invoice.check import check
 from local_invoice.fixtures import build, make_pdf
+from local_invoice.planning import query_plan
+from local_invoice.agent import classify
 
 
 class InvoiceTests(unittest.TestCase):
+    def test_batched_documents_keep_supplier_scope_and_restore_byte_duplicates(self):
+        docs = [
+            {"id": "a", "sha256": "1", "pages": 1},
+            {"id": "b", "sha256": "2", "pages": 1},
+            {"id": "a-copy", "sha256": "1", "pages": 1},
+        ]
+        requested = []
+
+        def model(messages):
+            batch = json.loads(messages[1]["content"].split("\n", 1)[1])["documents"]
+            requested.extend(doc["id"] for doc in batch)
+            return {"decisions": [
+                {"id": doc["id"], "status": "include", "type": "invoice",
+                 "issue_date": "2026-10-05", "document_number": "SAME",
+                 "total": "12.00", "currency": "EUR",
+                 "supplier": "Vendor " + doc["id"]}
+                for doc in batch
+            ], "summary_hu": ""}
+
+        result = classify("skill", "task", {"mode": "period"}, docs, model, 1)
+        self.assertEqual(requested, ["a", "b"])
+        self.assertEqual([row["status"] for row in result["decisions"]],
+                         ["include", "include", "duplicate"])
+        self.assertEqual(result["decisions"][2]["duplicate_of"], "a")
+
+    def test_gmail_calendar_boundaries_and_bank_window(self):
+        profile = dict(label="Invoices", tax_id="EX123")
+        q = query_plan(dict(profile=profile, period="2026-03", run_date="2026-04-01"))
+        self.assertTrue(q[0].startswith('after:2026-02-13 before:2026-04-02 label:"Invoices"'))
+        self.assertIn('"EX123"', q[1])
+        q = query_plan(dict(profile=profile, mode="reconciliation", bank_requests=[
+            dict(booking_date="2026-01-01", supplier="A", amount="-19.20", document_number="INV-X")]))
+        self.assertIn("after:2025-11-17 before:2026-01-09", q[0])
+        self.assertNotIn("has:attachment", q[0])
+        self.assertIn("19,20", q[0])
+
     def test_read_only_source_and_pdf_archive(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
