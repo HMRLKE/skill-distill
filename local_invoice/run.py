@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from planning import query_plan
+from planning import period_dates, query_plan
 
 
 def main():
@@ -14,7 +14,7 @@ def main():
     ap.add_argument("--out", type=Path, help="new isolated workspace; must not exist")
     ap.add_argument("--profile", required=True, type=Path)
     ap.add_argument("--skill", type=Path, help="distilled skill folder")
-    ap.add_argument("--period", required=True, help="YYYY-MM")
+    ap.add_argument("--period", help="YYYY-MM or YYYY-Q1 through YYYY-Q4; default is last complete month")
     ap.add_argument("--run-date", help="ISO date; defaults to today in Europe/Bratislava")
     ap.add_argument("--model", default="qwen3.5:9b")
     ap.add_argument("--backend", choices=["ollama", "mlx"], default="ollama")
@@ -26,13 +26,16 @@ def main():
     args = ap.parse_args()
     import datetime as dt
     from zoneinfo import ZoneInfo
-    dt.date.fromisoformat(args.period + "-01")
+    run_date = dt.date.fromisoformat(args.run_date) if args.run_date else dt.datetime.now(ZoneInfo("Europe/Bratislava")).date()
+    period = args.period or (run_date.replace(day=1) - dt.timedelta(days=1)).isoformat()[:7]
+    period_start, period_end = period_dates(period)
     profile = json.loads(args.profile.read_text())
     for key in ("buyer_name", "label", "layout"):
         if key not in profile:
             ap.error(f"profile needs {key}")
-    spec = {"buyer": profile["buyer_name"], "profile": profile, "period": args.period,
-            "run_date": args.run_date or dt.datetime.now(ZoneInfo("Europe/Bratislava")).date().isoformat(),
+    spec = {"buyer": profile["buyer_name"], "profile": profile, "period": period,
+            "period_start": period_start.isoformat(), "period_end_exclusive": period_end.isoformat(),
+            "run_date": run_date.isoformat(),
             "layout": profile["layout"], "zip": args.zip,
             "mode": "reconciliation" if args.bank_requests else "period",
             "bank_requests": json.loads(args.bank_requests.read_text()) if args.bank_requests else []}
@@ -68,7 +71,7 @@ def main():
     spec["documents"] = docs
     (args.out / "input.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2))
     prompt = args.out / "prompt.md"
-    prompt.write_text(f'Rendezd a {spec["buyer"]} {args.period} időszakához megadott bejövő számlákat '
+    prompt.write_text(f'Rendezd a {spec["buyer"]} {period} időszakához megadott bejövő számlákat '
                       'a mellékelt skill szerint. Ellenőrizd a PDF-eket, készíts manifestet, '
                       'devizánkénti összesítést, és sorold fel a bizonytalan iratokat. '
                       'Ha banki kérések vannak, csak azokhoz egyeztess, minden kérést őrizz meg. '

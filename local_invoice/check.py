@@ -11,6 +11,11 @@ from decimal import Decimal
 from pathlib import Path
 from pypdf import PdfReader
 
+if __package__:
+    from .planning import period_dates
+else:
+    from planning import period_dates
+
 
 def check(workspace, key):
     errors = []
@@ -24,7 +29,8 @@ def check(workspace, key):
         errors.append("Missing or duplicate document decisions")
     for id_, expected in key.items():
         row = actual.get(id_, {})
-        for field in ("status", "type", "total", "issue_date", "document_number", "match_status", "duplicate_of"):
+        for field in ("status", "type", "total", "currency", "supplier", "issue_date",
+                      "document_number", "match_status", "duplicate_of"):
             value = expected.get(field)
             if value is not None:
                 correct = str(row.get(field)) == str(value)
@@ -44,12 +50,18 @@ def check(workspace, key):
     wanted_files = set()
     for row in manifest:
         should_save = key[row["id"]]["status"] in {"include", "supporting_document"}
+        doc = next(d for d in spec["documents"] if d["id"] == row["id"])
+        source = workspace / doc["file"]
+        if row["sha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
+            errors.append(f"{row['id']}: manifest has the wrong original SHA-256")
+        for field in ("source", "message_id", "attachment_id"):
+            if field in doc and field in row and row[field] != doc[field]:
+                errors.append(f"{row['id']}: manifest has the wrong {field}")
         if should_save != bool(row["filename"]):
             errors.append(f"{row['id']}: inclusion in package is wrong")
         if row["filename"]:
             wanted_files.add(row["filename"])
             dest = out / row["filename"]
-            source = workspace / next(d["file"] for d in spec["documents"] if d["id"] == row["id"])
             if not dest.is_file() or hashlib.sha256(source.read_bytes()).digest() != hashlib.sha256(dest.read_bytes()).digest():
                 errors.append(f"{row['id']}: PDF missing or original bytes changed")
             elif len(PdfReader(dest).pages) < 1:
@@ -76,7 +88,7 @@ def check(workspace, key):
         if not queries or f'label:"{label}"' not in queries[0]:
             errors.append("First Gmail query does not use the correct company label")
         import re
-        begin = dt.date.fromisoformat(spec["period"] + "-01")
+        begin, _ = period_dates(spec["period"])
         delivery_start = begin - dt.timedelta(days=15)
         delivery_end = dt.date.fromisoformat(spec["run_date"]) + dt.timedelta(days=1)
         first = queries[0] if queries else ""
@@ -91,7 +103,9 @@ def check(workspace, key):
             errors.append("Complementary query is missing")
     if spec.get("zip"):
         with zipfile.ZipFile(workspace / "package.zip") as z:
-            if z.testzip() is not None or set(z.namelist()) != {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}:
+            files = {str(p.relative_to(out)): p for p in out.rglob("*") if p.is_file()}
+            if (z.testzip() is not None or set(z.namelist()) != set(files)
+                    or any(z.read(name) != path.read_bytes() for name, path in files.items())):
                 errors.append("ZIP is corrupt or does not match output files")
     bank_rows = result.get("bank_matches", [])
     if bank_key:

@@ -10,11 +10,20 @@ from unittest.mock import patch
 from local_invoice.agent import bounded, extract, materialize, parse_json, validate
 from local_invoice.check import check
 from local_invoice.fixtures import build, make_pdf
-from local_invoice.planning import query_plan
+from local_invoice.planning import period_dates, query_plan
 from local_invoice.agent import classify
+from local_invoice.evidence import exact_buyer_name, explicit_issue_date, field_evidence
 
 
 class InvoiceTests(unittest.TestCase):
+    def test_issue_date_preserves_pdf_column_order(self):
+        pdf = "Dátum splatnosti:\nDátum vyhotovenia:\n27.10.2026\n13.10.2026"
+        self.assertEqual(explicit_issue_date(pdf, field_evidence(pdf)), "2026-10-13")
+        pdf = "Dátum splatnostiDodanie tovaru/službyDátum vyhotovenia\n11.10.202630.09.202601.10.2026"
+        self.assertEqual(explicit_issue_date(pdf, field_evidence(pdf)), "2026-10-01")
+        self.assertEqual(exact_buyer_name("Vevő\nExample Kft\nBudapest","Example Kft."), "Example Kft")
+        self.assertIsNone(exact_buyer_name("Supplier: Example Kft\nBuyer: Buyer Kft","Example Kft"))
+
     def test_batched_documents_keep_supplier_scope_and_restore_byte_duplicates(self):
         docs = [
             {"id": "a", "sha256": "1", "pages": 1},
@@ -41,6 +50,7 @@ class InvoiceTests(unittest.TestCase):
         self.assertEqual(result["decisions"][2]["duplicate_of"], "a")
 
     def test_gmail_calendar_boundaries_and_bank_window(self):
+        self.assertEqual(tuple(map(str, period_dates("2026-Q4"))), ("2026-10-01", "2027-01-01"))
         profile = dict(label="Invoices", tax_id="EX123")
         q = query_plan(dict(profile=profile, period="2026-03", run_date="2026-04-01"))
         self.assertTrue(q[0].startswith('after:2026-02-13 before:2026-04-02 label:"Invoices"'))

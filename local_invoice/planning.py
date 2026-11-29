@@ -1,5 +1,18 @@
 """Mechanical Gmail query rendering; no credentials, calls or model guesses."""
 import datetime as dt
+import re
+
+
+def period_dates(period):
+    quarter = re.fullmatch(r"(\d{4})-Q([1-4])", period)
+    if quarter:
+        year, number = map(int, quarter.groups())
+        start = dt.date(year, number * 3 - 2, 1)
+        end_month = number * 3 + 1
+    else:
+        start = dt.date.fromisoformat(period + "-01")
+        end_month = start.month + 1
+    return start, dt.date(start.year + (end_month == 13), (end_month - 1) % 12 + 1, 1)
 
 
 def quoted(value):
@@ -21,7 +34,7 @@ def query_plan(spec):
             if bank.get("document_number"):
                 queries.append(f'after:{start} before:{end} {quoted(bank["document_number"])} {exclusions}')
         return list(dict.fromkeys(queries))
-    begin = dt.date.fromisoformat(spec["period"] + "-01")
+    begin, _ = period_dates(spec["period"])
     # Gmail after: is exclusive. Include the first of the 15 lookback days.
     start = begin - dt.timedelta(days=16)
     end = dt.date.fromisoformat(spec["run_date"]) + dt.timedelta(days=1)

@@ -21,14 +21,15 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 if __package__:
-    from .evidence import field_evidence
-    from .planning import query_plan
+    from .evidence import exact_buyer_name, explicit_issue_date, field_evidence
+    from .planning import period_dates, query_plan
 else:
-    from evidence import field_evidence
-    from planning import query_plan
+    from evidence import exact_buyer_name, explicit_issue_date, field_evidence
+    from planning import period_dates, query_plan
 
 STATUSES = {"include", "exclude", "unresolved", "duplicate", "supporting_document"}
 BANK_STATUSES = {"exact", "minor_variance", "request_typo", "supplemental", "unresolved"}
+DOCUMENT_TYPES = {"invoice", "credit_note", "advance_invoice", "supporting_document", "other"}
 ROW_FIELDS = ["id", "status", "type", "issue_date", "supplier", "document_number",
               "total", "currency", "duplicate_of", "bank_id", "match_status", "reason"]
 CONTRACT = """You are an invoice document agent in a bounded local harness.
@@ -73,6 +74,10 @@ def extract(root, spec, add_evidence=False):
                 hints = field_evidence(text)
                 if hints:
                     info["explicit_field_evidence"] = hints
+                if date := explicit_issue_date(text, hints):
+                    info["explicit_issue_date"] = date
+                if buyer := exact_buyer_name(text, spec.get("buyer", "")):
+                    info["explicit_verified_buyer_name"] = buyer
             if not text.strip():
                 info["extraction_error"] = "No readable text; OCR required"
         except Exception as exc:
@@ -89,14 +94,34 @@ def parse_json(raw):
     return json.loads(raw)
 
 
-def infer(messages, model, backend):
+def output_schema():
+    def obj(fields):
+        return {"type": "object", "properties": fields, "required": list(fields),
+                "additionalProperties": False}
+
+    string = {"type": "string"}
+    nullable = {"type": ["string", "null"]}
+    row = obj({
+        "id": string, "status": {"enum": sorted(STATUSES)},
+        "type": {"enum": sorted(DOCUMENT_TYPES)},
+        **{key: nullable for key in ("issue_date", "supplier", "document_number",
+                                      "total", "currency", "duplicate_of", "bank_id")},
+        "match_status": {"enum": [None, *sorted(BANK_STATUSES)]}, "reason": string,
+    })
+    bank = obj({"bank_id": string, "document_id": nullable,
+                "status": {"enum": sorted(BANK_STATUSES)}, "reason": string})
+    return obj({"decisions": {"type": "array", "items": row},
+                "bank_matches": {"type": "array", "items": bank}, "summary_hu": string})
+
+
+def infer(messages, model, backend, structured=False):
     if backend == "ollama":
         url = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
         u = urlparse(url)
         if u.hostname not in {"127.0.0.1", "localhost", "::1"} or u.scheme != "http":
             raise ValueError("this harness only sends documents to local loopback servers")
         payload = {"model": model, "messages": messages, "stream": False,
-                   "think": False, "format": "json", "keep_alive": "5m",
+                   "think": False, "format": output_schema() if structured else "json", "keep_alive": "5m",
                    "options": {"temperature": 0.2, "num_ctx": 32768, "num_predict": 10000,
                                "seed": int(os.environ.get("TRIAL_SEED", "42"))}}
         req = urllib.request.Request(url.rstrip("/") + "/api/chat",
@@ -119,8 +144,34 @@ def infer(messages, model, backend):
     return raw, {"backend": "native-mlx", "mlx_version": mx.__version__}
 
 
+def apply_period_rules(rows, docs, period):
+    """Apply date bounds and document scope; preserve model output in the trace."""
+    by_id = {doc["id"]: doc for doc in docs}
+    start, end = period_dates(period)
+    for row in rows:
+        source = by_id.get(row["id"], {})
+        issue = source.get("explicit_issue_date")
+        if issue and issue != row.get("issue_date"):
+            row["model_issue_date"] = row.get("issue_date")
+            row["issue_date"] = issue
+        if row["status"] == "supporting_document":
+            row.update(status="exclude", reason="Az igazoló irat csak banki egyeztetéshez csomagolható.")
+        if row["status"] != "include":
+            continue
+        try:
+            date = datetime.date.fromisoformat(row["issue_date"])
+        except (ValueError, TypeError, KeyError):
+            continue
+        if not start <= date < end:
+            row.update(status="exclude", reason="A kibocsátási dátum kívül esik a kért időszakon.")
+
+
 def classify(system, prompt, spec, docs, call, batch_size=0):
     context = {k: v for k, v in spec.items() if k != "documents"}
+    if spec.get("mode") == "period" and spec.get("period"):
+        start, end = period_dates(spec["period"])
+        context.update(period_start=start.isoformat(), period_end_exclusive=end.isoformat())
+        system += "\nIn period mode accept issue dates at or after period_start and before period_end_exclusive."
 
     def request(batch, independent=False):
         messages = [
@@ -134,7 +185,10 @@ def classify(system, prompt, spec, docs, call, batch_size=0):
                 "date, type and values independently. Keep distinct invoices even when "
                 "suppliers reuse an invoice number. The runtime handles identical bytes. "
                 "Use explicit_field_evidence to identify bill number, issue date and final "
-                "payable total after credits or deposits, including a printed zero total."
+                "payable total after credits or deposits, including a printed zero total. "
+                "An invoice from another supplier is incoming if the target is its buyer. "
+                "An explicit buyer block is evidence of the buyer, regardless of the supplier name."
+                " Treat explicit_verified_buyer_name as a full name match without a tax ID."
             )
         return call(messages)
 
@@ -150,6 +204,8 @@ def classify(system, prompt, spec, docs, call, batch_size=0):
         batch = candidates[start:start + batch_size]
         result = request(batch, independent=True)
         result["queries"] = []
+        if period := spec.get("period"):
+            apply_period_rules(result["decisions"], batch, period)
         validate(result, batch, spec)
         rows.update((row["id"], row) for row in result["decisions"])
     for doc in docs:
@@ -297,14 +353,18 @@ def main():
     calls = []
 
     def call(messages):
-        raw, metrics = infer(messages, args.model, args.backend)
+        raw, metrics = infer(messages, args.model, args.backend, structured=True)
         calls.append(metrics)
         with trace.open("a") as handle:
             handle.write(json.dumps({"type": "item.completed",
                                      "item": {"type": "agent_message", "text": raw}}) + "\n")
         return parse_json(raw)
     print(f"Queued local inference: {args.backend} / {args.model}", flush=True)
-    lock = Path(__file__).resolve().parents[1] / "runs" / "inference.lock"
+    lane = os.environ.get("LOCAL_INFERENCE_LANE", "")
+    if lane and not re.fullmatch(r"[a-z0-9-]+", lane):
+        ap.error("invalid inference lane")
+    lock_name = f"inference-{lane}.lock" if lane else "inference.lock"
+    lock = Path(__file__).resolve().parents[1] / "runs" / lock_name
     lock.parent.mkdir(exist_ok=True)
     with lock.open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)

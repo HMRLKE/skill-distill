@@ -10,6 +10,9 @@ Period runs evaluate four distinct PDFs per model call by default. The harness
 deduplicates byte-identical originals before inference and groups remaining
 copies only when supplier, document number, type, issue date, currency and
 amount agree. The trace keeps the raw decisions.
+The helper reads explicitly labeled issue dates and applies the requested
+calendar bounds before packaging. It leaves conflicting date evidence for
+the model and records any replacement of the model's date in decisions.json.
 
 ## Install
 
@@ -45,7 +48,9 @@ the tested backend/model. Keep the full original skill unchanged for the teacher
   --period 2026-10 --model qwen3.5:9b --backend ollama --zip
 ```
 
-For MLX use `--backend mlx --model /path/to/mlx-checkpoint`. Use a NEW `--out` for
+For MLX use `--backend mlx --model /path/to/mlx-checkpoint`. The period defaults
+to the last complete month. Use `--period 2026-Q4` to collect a calendar quarter.
+Use a new `--out` for
 every run. Source files are copied and retained. Output is `result/` with the CSV,
 JSON decisions, signed totals and PDF folders, plus `package.zip` if requested.
 Unresolved and excluded documents remain in the manifest but outside PDF folders.
