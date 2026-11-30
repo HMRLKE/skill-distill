@@ -21,10 +21,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 if __package__:
-    from .evidence import decimal_value, exact_buyer_name, explicit_issue_date, field_evidence
+    from .evidence import decimal_value, exact_buyer_name, explicit_issue_date, explicitly_paid_gross, field_evidence
     from .planning import period_dates, query_plan
 else:
-    from evidence import decimal_value, exact_buyer_name, explicit_issue_date, field_evidence
+    from evidence import decimal_value, exact_buyer_name, explicit_issue_date, explicitly_paid_gross, field_evidence
     from planning import period_dates, query_plan
 
 STATUSES = {"include", "exclude", "unresolved", "duplicate", "supporting_document"}
@@ -82,6 +82,8 @@ def extract(root, spec, add_evidence=False):
                 if short := exact_buyer_name(text, profile.get("short_name", "")):
                     if not buyer:
                         info["ambiguous_buyer_name"] = short
+                if gross := explicitly_paid_gross(text):
+                    info["explicit_paid_gross"] = gross
                 if re.search(r"\binsurance (?:policy termination notice|settlement statement)\b", text[:600], re.I):
                     info["supporting_notice"] = True
             if not text.strip():
@@ -162,6 +164,18 @@ def apply_period_rules(rows, docs, period):
             row["issue_date"] = issue
         if row["status"] == "supporting_document":
             row.update(status="exclude", reason="Az igazoló irat csak banki egyeztetéshez csomagolható.")
+        header = source.get("text", "")[:1200]
+        buyer = source.get("explicit_verified_buyer_name")
+        if (
+            row["status"] == "exclude" and issue and buyer
+            and row.get("type") == "invoice" and row.get("supplier") and row.get("total") is not None
+            and row.get("currency") and row.get("document_number")
+            and re.search(r"supplier.*(?:does not|is not|not).*buyer", row.get("reason", ""), re.I)
+            and re.search(r"faktúra (?:číslo|č\.)|invoice (?:number|no\.)|számlaszám", header, re.I)
+            and not re.search(r"\b(?:proforma|díjbekérő|draft|návrh)\b", header, re.I)
+            and re.sub(r"\W+", "", row["supplier"].casefold()) != re.sub(r"\W+", "", buyer.casefold())
+        ):
+            row.update(status="include", reason="Ellenőrzött vevőblokk és keltezett számla.")
         if row["status"] != "include":
             continue
         try:
@@ -170,6 +184,10 @@ def apply_period_rules(rows, docs, period):
             continue
         if not start <= date < end:
             row.update(status="exclude", reason="A kibocsátási dátum kívül esik a kért időszakon.")
+        elif paid := source.get("explicit_paid_gross"):
+            if row.get("type") == "invoice" and row.get("total") in {"0.00", "0"} and row.get("currency") == paid["currency"]:
+                row["model_total"] = row["total"]
+                row["total"] = paid["total"]
 
 
 def normalize_decisions(rows, docs):

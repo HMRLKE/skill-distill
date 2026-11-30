@@ -102,3 +102,19 @@ def decimal_value(value):
         if re.fullmatch(rf"[+-]?\d{{1,3}}(?:{group}\d{{3}})+{decimal}\d{{1,2}}", text):
             return Decimal(text.replace(grouping, "").replace(point, "."))
     raise ValueError("invalid decimal amount")
+
+
+def explicitly_paid_gross(text):
+    """Read a two-column gross/paid table when both amounts are printed identically."""
+    pattern = (r"(?im)^Cena celkom[ \t]*\nUhradené[ \t]*\n"
+               r"[ \t]*([0-9., \u00a0]+)[ \t]+([A-Z]{3})[ \t]*\n"
+               r"[ \t]*([0-9., \u00a0]+)[ \t]+\2[ \t]*$")
+    match = re.search(pattern, text)
+    if not match:
+        return
+    try:
+        gross = decimal_value(match[1])
+        if gross > 0 and gross == decimal_value(match[3]):
+            return {"total": str(gross), "currency": match[2]}
+    except ValueError:
+        return

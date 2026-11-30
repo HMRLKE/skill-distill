@@ -12,7 +12,7 @@ from local_invoice.check import check
 from local_invoice.fixtures import build, make_pdf
 from local_invoice.planning import period_dates, query_plan
 from local_invoice.agent import apply_bank_rules, classify
-from local_invoice.evidence import decimal_value, exact_buyer_name, explicit_issue_date, field_evidence
+from local_invoice.evidence import decimal_value, exact_buyer_name, explicit_issue_date, explicitly_paid_gross, field_evidence
 
 
 class InvoiceTests(unittest.TestCase):
@@ -39,6 +39,9 @@ class InvoiceTests(unittest.TestCase):
         self.assertEqual(str(decimal_value("4,973.67")), "4973.67")
         with self.assertRaises(ValueError):
             decimal_value("about 4,973.67")
+        self.assertEqual(explicitly_paid_gross("Cena celkom\nUhradené\n 12,18 EUR\n 12,18 EUR\nNa úhradu 0."),
+                         {"total": "12.18", "currency": "EUR"})
+        self.assertIsNone(explicitly_paid_gross("Cena celkom\nUhradené\n 12,18 EUR\n 10,18 EUR"))
 
     def test_batched_documents_keep_supplier_scope_and_restore_byte_duplicates(self):
         docs = [

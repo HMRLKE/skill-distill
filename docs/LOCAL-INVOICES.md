@@ -1,4 +1,4 @@
-# Local invoice skills — 0.2.1
+# Local invoice skills — 0.2.2
 
 This fork adds a bounded invoice harness for Ollama and native MLX to the upstream
 skill-distill teacher/student loop. It uses `init`, three frozen tmux trials,
@@ -16,6 +16,8 @@ the model and records any replacement of the model's date in decisions.json.
 It also normalizes amounts such as `-69,99` and `4,973.67`. It rechecks an
 excluded invoice individually when an explicit buyer block identifies the
 company and the issue date can still be in scope.
+When the source prints the same positive amount under total and paid, the
+manifest preserves the gross amount even if the remaining balance is zero.
 
 ## Install
 
