@@ -11,7 +11,7 @@ from local_invoice.agent import bounded, extract, materialize, parse_json, valid
 from local_invoice.check import check
 from local_invoice.fixtures import build, make_pdf
 from local_invoice.planning import period_dates, query_plan
-from local_invoice.agent import apply_bank_rules, classify
+from local_invoice.agent import apply_bank_rules, apply_period_rules, classify
 from local_invoice.evidence import decimal_value, exact_buyer_name, explicit_issue_date, explicitly_paid_gross, field_evidence
 
 
@@ -25,6 +25,11 @@ class InvoiceTests(unittest.TestCase):
         self.assertEqual(result["bank_matches"][0]["status"], "exact")
         self.assertEqual(result["decisions"][0]["bank_id"], "refund")
         self.assertEqual(result["decisions"][1]["status"], "exclude")
+
+    def test_period_never_packages_explicit_supporting_notice(self):
+        row = {"id": "proof", "status": "include", "type": "invoice", "issue_date": "2026-10-01"}
+        apply_period_rules([row], [{"id": "proof", "supporting_notice": True}], "2026-10")
+        self.assertEqual(row["status"], "exclude")
 
     def test_issue_date_preserves_pdf_column_order(self):
         pdf = "Dátum splatnosti:\nDátum vyhotovenia:\n27.10.2026\n13.10.2026"

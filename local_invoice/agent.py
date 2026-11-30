@@ -162,7 +162,9 @@ def apply_period_rules(rows, docs, period):
         if issue and issue != row.get("issue_date"):
             row["model_issue_date"] = row.get("issue_date")
             row["issue_date"] = issue
-        if row["status"] == "supporting_document":
+        if row["status"] == "supporting_document" or (
+            row["status"] == "include" and source.get("supporting_notice")
+        ):
             row.update(status="exclude", reason="Az igazoló irat csak banki egyeztetéshez csomagolható.")
         header = source.get("text", "")[:1200]
         buyer = source.get("explicit_verified_buyer_name")

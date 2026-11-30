@@ -1,4 +1,4 @@
-# Local invoice skills — 0.2.2
+# Local invoice skills — 0.2.3
 
 This fork adds a bounded invoice harness for Ollama and native MLX to the upstream
 skill-distill teacher/student loop. It uses `init`, three frozen tmux trials,
