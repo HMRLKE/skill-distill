@@ -21,10 +21,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 if __package__:
-    from .evidence import exact_buyer_name, explicit_issue_date, field_evidence
+    from .evidence import decimal_value, exact_buyer_name, explicit_issue_date, field_evidence
     from .planning import period_dates, query_plan
 else:
-    from evidence import exact_buyer_name, explicit_issue_date, field_evidence
+    from evidence import decimal_value, exact_buyer_name, explicit_issue_date, field_evidence
     from planning import period_dates, query_plan
 
 STATUSES = {"include", "exclude", "unresolved", "duplicate", "supporting_document"}
@@ -76,8 +76,14 @@ def extract(root, spec, add_evidence=False):
                     info["explicit_field_evidence"] = hints
                 if date := explicit_issue_date(text, hints):
                     info["explicit_issue_date"] = date
-                if buyer := exact_buyer_name(text, spec.get("buyer", "")):
+                profile = spec.get("profile", {})
+                if buyer := exact_buyer_name(text, spec.get("buyer", ""), profile.get("tax_id", "")):
                     info["explicit_verified_buyer_name"] = buyer
+                if short := exact_buyer_name(text, profile.get("short_name", "")):
+                    if not buyer:
+                        info["ambiguous_buyer_name"] = short
+                if re.search(r"\binsurance (?:policy termination notice|settlement statement)\b", text[:600], re.I):
+                    info["supporting_notice"] = True
             if not text.strip():
                 info["extraction_error"] = "No readable text; OCR required"
         except Exception as exc:
@@ -166,6 +172,61 @@ def apply_period_rules(rows, docs, period):
             row.update(status="exclude", reason="A kibocsátási dátum kívül esik a kért időszakon.")
 
 
+def normalize_decisions(rows, docs):
+    sources = {doc["id"]: doc for doc in docs}
+    for row in rows:
+        if row.get("total") is not None:
+            try:
+                row["total"] = str(decimal_value(row["total"]))
+            except ValueError:
+                if row["status"] in {"include", "supporting_document"}:
+                    row.update(status="unresolved", reason="A felismert összeg nem egyértelmű.")
+        if sources.get(row["id"], {}).get("ambiguous_buyer_name"):
+            row.update(status="unresolved", reason="A vevőblokkban rövid cégnév áll.")
+
+
+def apply_bank_rules(result, requests, docs=()):
+    rows = {row["id"]: row for row in result["decisions"]}
+    notices = {doc["id"] for doc in docs if doc.get("supporting_notice")}
+    for request in requests:
+        match = next((item for item in result["bank_matches"] if item["bank_id"] == request["id"]), None)
+        if not match or match.get("document_id") not in rows:
+            continue
+        row = rows[match["document_id"]]
+        if row["status"] not in {"include", "supporting_document"}:
+            continue
+        if row["id"] in notices and row.get("document_number") and row["document_number"] == request.get("document_number"):
+            from decimal import InvalidOperation
+            try:
+                total = abs(decimal_value(row["total"]))
+                if total == abs(decimal_value(request["amount"])) and row.get("currency") == request["currency"]:
+                    match["status"] = "exact"
+                    row.update(status="supporting_document", type="supporting_document", total=str(total))
+            except (ValueError, InvalidOperation, KeyError):
+                pass
+        # Resolve equivalent terminology only when the reported signed values agree.
+        # Keep model decisions about candidates and discrepancies in the trace.
+        if match["status"] in {"matched", "supporting_document", "supplemental"}:
+            from decimal import InvalidOperation
+            try:
+                signed_exact = Decimal(str(request["amount"])) == -Decimal(str(row["total"]))
+            except (InvalidOperation, KeyError):
+                signed_exact = False
+            supplier_exact = (str(request["supplier"]).strip().casefold()
+                              == str(row.get("supplier") or "").strip().casefold())
+            if signed_exact and supplier_exact and request["currency"] == row.get("currency"):
+                match["status"] = "exact"
+        if match["status"] in BANK_STATUSES - {"unresolved"}:
+            row.update(bank_id=request["id"], match_status=match["status"])
+    requested = {request["id"] for request in requests}
+    links = {match.get("document_id") for match in result["bank_matches"]
+             if match["status"] in BANK_STATUSES - {"unresolved"}}
+    for row in rows.values():
+        supplemental = row.get("bank_id") in requested and row.get("match_status") == "supplemental"
+        if row["status"] in {"include", "supporting_document"} and row["id"] not in links and not supplemental:
+            row.update(status="exclude", reason="A megadott banki tételekhez nincs igazolt kapcsolat.")
+
+
 def classify(system, prompt, spec, docs, call, batch_size=0):
     context = {k: v for k, v in spec.items() if k != "documents"}
     if spec.get("mode") == "period" and spec.get("period"):
@@ -173,7 +234,7 @@ def classify(system, prompt, spec, docs, call, batch_size=0):
         context.update(period_start=start.isoformat(), period_end_exclusive=end.isoformat())
         system += "\nIn period mode accept issue dates at or after period_start and before period_end_exclusive."
 
-    def request(batch, independent=False):
+    def request(batch, independent=False, review=False):
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": prompt + "\n" +
@@ -190,9 +251,15 @@ def classify(system, prompt, spec, docs, call, batch_size=0):
                 "An explicit buyer block is evidence of the buyer, regardless of the supplier name."
                 " Treat explicit_verified_buyer_name as a full name match without a tax ID."
             )
+        if review:
+            messages[0]["content"] += (
+                "\nReassess the single PDF from the original evidence. The runtime verified "
+                "the target in its BUYER block. A different supplier is expected. "
+                "The PDF can still be excluded for a non-invoice document type or an issue date outside the period."
+            )
         return call(messages)
 
-    if not batch_size or spec.get("mode") != "period":
+    if not batch_size:
         return request(docs)
 
     unique = {}
@@ -200,11 +267,33 @@ def classify(system, prompt, spec, docs, call, batch_size=0):
         unique.setdefault(doc["sha256"], doc)
     candidates = list(unique.values())
     rows = {}
-    for start in range(0, len(candidates), batch_size):
-        batch = candidates[start:start + batch_size]
-        result = request(batch, independent=True)
+    is_bank = spec.get("mode") == "reconciliation"
+    size = (len(candidates) or 1) if is_bank else batch_size
+    result = {"decisions": [], "bank_matches": [], "queries": [], "summary_hu": ""}
+    for start in range(0, len(candidates), size):
+        batch = candidates[start:start + size]
+        result = request(batch, independent=not is_bank)
         result["queries"] = []
-        if period := spec.get("period"):
+        normalize_decisions(result["decisions"], batch)
+        if is_bank:
+            apply_bank_rules(result, spec.get("bank_requests", []), batch)
+        elif period := spec.get("period"):
+            batch_ids = {doc["id"]: doc for doc in batch}
+            begin, end = period_dates(period)
+            for index, row in enumerate(result["decisions"]):
+                doc = batch_ids.get(row["id"], {})
+                if row["status"] not in {"exclude", "unresolved"} or not doc.get("explicit_verified_buyer_name"):
+                    continue
+                if not re.search(r"\b(?:faktúra|invoice|számla)\b", doc["text"][:1800], re.I):
+                    continue
+                issue = doc.get("explicit_issue_date")
+                if issue and not begin <= datetime.date.fromisoformat(issue) < end:
+                    continue
+                reviewed = request([doc], independent=True, review=True)
+                replacement = reviewed.get("decisions", [])
+                if len(replacement) == 1 and replacement[0].get("id") == row["id"]:
+                    normalize_decisions(replacement, [doc])
+                    result["decisions"][index] = replacement[0]
             apply_period_rules(result["decisions"], batch, period)
         validate(result, batch, spec)
         rows.update((row["id"], row) for row in result["decisions"])
@@ -216,6 +305,8 @@ def classify(system, prompt, spec, docs, call, batch_size=0):
                 "duplicate_of": original, "reason": "Azonos SHA-256 az eredetivel.",
             }
     decisions = [rows[doc["id"]] for doc in docs]
+    if is_bank:
+        return {**result, "decisions": decisions}
     # Different formats of the same invoice can survive byte deduplication.
     seen = {}
     for row in decisions:

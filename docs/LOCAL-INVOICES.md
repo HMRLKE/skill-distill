@@ -1,4 +1,4 @@
-# Local invoice skills — 0.2.0
+# Local invoice skills — 0.2.1
 
 This fork adds a bounded invoice harness for Ollama and native MLX to the upstream
 skill-distill teacher/student loop. It uses `init`, three frozen tmux trials,
@@ -13,6 +13,9 @@ amount agree. The trace keeps the raw decisions.
 The helper reads explicitly labeled issue dates and applies the requested
 calendar bounds before packaging. It leaves conflicting date evidence for
 the model and records any replacement of the model's date in decisions.json.
+It also normalizes amounts such as `-69,99` and `4,973.67`. It rechecks an
+excluded invoice individually when an explicit buyer block identifies the
+company and the issue date can still be in scope.
 
 ## Install
 
@@ -91,8 +94,9 @@ trials (not three copies of the same seed). `LOCAL_BACKEND=mlx` can be stored wi
 use the extractor's Codex-exec event format for compatibility; the harness is
 `invoice`, not Codex. Raw model output and backend metrics remain available.
 Set `LOCAL_BATCH_SIZE=4` in a trial's environment to exercise the same batching
-as the normal CLI. For bank reconciliation, the model receives the full
-candidate set and the bank requests together.
+as the normal CLI. For bank reconciliation, the model receives the
+deduplicated candidate set and the bank requests together. The result includes
+`bank_matches.csv` with the original signed bank amounts and matched documents.
 
 ## Scope of the evidence
 

@@ -11,11 +11,21 @@ from local_invoice.agent import bounded, extract, materialize, parse_json, valid
 from local_invoice.check import check
 from local_invoice.fixtures import build, make_pdf
 from local_invoice.planning import period_dates, query_plan
-from local_invoice.agent import classify
-from local_invoice.evidence import exact_buyer_name, explicit_issue_date, field_evidence
+from local_invoice.agent import apply_bank_rules, classify
+from local_invoice.evidence import decimal_value, exact_buyer_name, explicit_issue_date, field_evidence
 
 
 class InvoiceTests(unittest.TestCase):
+    def test_reconciliation_packages_only_linked_candidates(self):
+        result = {"decisions": [
+            {"id": "credit", "status": "include", "total": "-20", "supplier": "Vendor", "currency": "EUR"},
+            {"id": "unrelated", "status": "include"},
+        ], "bank_matches": [{"bank_id": "refund", "document_id": "credit", "status": "matched"}]}
+        apply_bank_rules(result, [{"id": "refund", "amount": "20", "currency": "EUR", "supplier": "Vendor"}])
+        self.assertEqual(result["bank_matches"][0]["status"], "exact")
+        self.assertEqual(result["decisions"][0]["bank_id"], "refund")
+        self.assertEqual(result["decisions"][1]["status"], "exclude")
+
     def test_issue_date_preserves_pdf_column_order(self):
         pdf = "Dátum splatnosti:\nDátum vyhotovenia:\n27.10.2026\n13.10.2026"
         self.assertEqual(explicit_issue_date(pdf, field_evidence(pdf)), "2026-10-13")
@@ -23,6 +33,12 @@ class InvoiceTests(unittest.TestCase):
         self.assertEqual(explicit_issue_date(pdf, field_evidence(pdf)), "2026-10-01")
         self.assertEqual(exact_buyer_name("Vevő\nExample Kft\nBudapest","Example Kft."), "Example Kft")
         self.assertIsNone(exact_buyer_name("Supplier: Example Kft\nBuyer: Buyer Kft","Example Kft"))
+        self.assertEqual(exact_buyer_name("Kupujúci:\nExample s.r.o.", "Example s. r. o."), "Example s.r.o.")
+        self.assertEqual(str(decimal_value("-69,99")), "-69.99")
+        self.assertEqual(str(decimal_value("1.136.590,00")), "1136590.00")
+        self.assertEqual(str(decimal_value("4,973.67")), "4973.67")
+        with self.assertRaises(ValueError):
+            decimal_value("about 4,973.67")
 
     def test_batched_documents_keep_supplier_scope_and_restore_byte_duplicates(self):
         docs = [
