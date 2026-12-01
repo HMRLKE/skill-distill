@@ -5,11 +5,13 @@ description: Download and locally archive Networkx s.r.o.'s monthly Wise bank st
 
 # Networkx Wise havi kivonatok
 
+A helyi Ollama- vagy MLX-ügynök és a futtatható Playwright-szekvencia használata a [helyi útmutatóban](references/playwright.md) található.
+
 ## Előkészítés
 
 Futtasd a skill könyvtárából a `scripts/wise_statement.py` segédprogramot Python 3.10+ és `pypdf==7.2.0` használatával. A helyi telepítésben az interpreter a skill valódi könyvtárát tartalmazó Git-tárolón belüli `.venv/bin/python`. A `period` parancs az előző, teljes hónapot adja meg Europe/Bratislava szerint, `YYYY-MM` és angol hónapnév formában. A kézi visszamenőleges futásnál add meg a kért időszakot `--month YYYY-MM` opcióval minden hívásnál, a parancs neve előtt.
 
-A `status` ellenőrzi a már mentett PDF-eket. Ha a hónap ellenőrzött, az archívum útvonalával fejezd be a futást. Az 1-es visszatérési kód hiányzó hónapot jelent. A 2-es kódnál jelezd a konkrét hibát.
+A Networkx könyvelési mappájának helyi gyökere a `~/.config/networkx-wise/accounting-root` fájlban van. Az adott év számjegyeit fűzd hozzá az év mappájának eléréséhez. Az ismert gyökérben hozd létre az év mappáját, ha szükséges. A `scripts/wise_playwright.py --year-dir <év mappája> --month YYYY-MM status` ellenőrzi a már mentett fájlokat. A `NOT_ARCHIVED` hiányzó hónapot jelent. Jó eredménynél add meg a mentési mappát, más hibánál jelezd a konkrét akadályt.
 
 ## Gmail
 
@@ -46,10 +48,10 @@ for (const locator of [account, heading, monthly, row, download]) {
 await download.click({ timeout: 5000 });
 ```
 
-A kattintás előtt hozz létre egy privát átmeneti fájlt `mktemp`-pel, és futtasd `snapshot <átmeneti fájl>`. A kattintás után futtasd `collect --snapshot <átmeneti fájl>`, majd töröld az átmeneti fájlt. A Chrome a `~/Downloads` mappába ment. A böngészőbővítmény letöltéseseménye elmaradhat, ezért a segéd az újonnan megjelent fájlt ellenőrzi. Csak akkor kattints újra, ha a böngésző egyértelműen sikertelennek jelzi a letöltést.
+A kattintás előtt hozz létre egy privát átmeneti fájlt `mktemp`-pel, és futtasd a `wise_statement.py --month YYYY-MM snapshot <átmeneti fájl>` parancsot. A kattintás után futtasd a `wise_statement.py --month YYYY-MM --archive-root <év mappája>/Qn_bankok/Wise collect --snapshot <átmeneti fájl>` parancsot, majd töröld az átmeneti fájlt. A negyedévet a kivonat hónapja adja meg. Végül ellenőrizd az eredményt a `wise_playwright.py status` paranccsal az év és a hónap megadásával. A Chrome a `~/Downloads` mappába ment. A böngészőbővítmény letöltéseseménye elmaradhat, ezért a segéd az újonnan megjelent fájlt ellenőrzi. Csak akkor kattints újra, ha a böngésző egyértelműen sikertelennek jelzi a letöltést.
 
-Kézi visszaállításkor egy ismert helyi Wise-fájl ellenőrzéséhez használható a `collect --file <útvonal>`.
+Kézi visszaállításkor egy ismert helyi Wise-fájl ellenőrzéséhez használd a `wise_playwright.py` segédet az év és a hónap megadásával, majd az `import --file <útvonal>` paranccsal.
 
 ## Helyi archívum
 
-A segéd ellenőrzi a PDF-ek teljes havi időszakát, devizáját és a Networkx cégnevet, majd menti őket a `~/Documents/Networkx/Wise-kivonatok/YYYY-MM/` mappába. Többdevizás ZIP esetén a PDF-ek külön fájlba kerülnek. A meglévő havi archívum ütközését jelzi. A kivonatok és az eredeti letöltés helyben maradnak. A beszámolóba az időszak, a devizák, a mappa és az esetleges hiba kerüljön.
+A segéd ellenőrzi a PDF-ek teljes havi időszakát, devizáját és a Networkx cégnevet, majd menti őket a `Networkx/YYYY/Qn_bankok/Wise/YYYY-MM/` mappába. Többdevizás ZIP esetén a PDF-ek külön fájlba kerülnek. A meglévő havi archívum ütközését jelzi. A kivonatok és az eredeti letöltés helyben maradnak. A beszámolóba az időszak, a devizák, a mappa és az esetleges hiba kerüljön.

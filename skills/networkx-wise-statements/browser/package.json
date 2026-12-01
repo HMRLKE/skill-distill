@@ -1,0 +1,12 @@
+{
+  "name": "networkx-wise-playwright",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test sequence.test.cjs"
+  },
+  "dependencies": {
+    "@playwright/cli": "0.1.25",
+    "playwright": "1.65.1"
+  }
+}
