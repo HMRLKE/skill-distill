@@ -50,7 +50,7 @@ async function setupReplay(page, entries) {
 }
 
 async function replay(jobs, entries) {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ acceptDownloads: true });
     await setupReplay(page, entries);

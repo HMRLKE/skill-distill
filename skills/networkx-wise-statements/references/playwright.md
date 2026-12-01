@@ -10,6 +10,7 @@ A Git-tároló gyökeréből futtasd. A Python-környezethez a `requirements-loc
 
 ```sh
 npm --prefix skills/networkx-wise-statements/browser ci
+skills/networkx-wise-statements/browser/node_modules/.bin/playwright install chromium --only-shell
 npm --prefix skills/networkx-wise-statements/browser test
 ```
 
@@ -34,6 +35,6 @@ Modell nélkül ugyanaz a szekvencia közvetlenül futtatható.
   live --link-file "/privát/útvonal/wise-link.txt"
 ```
 
-Több hónaphoz ismételd a `--month` opciót. A `status` visszaadja a helyi archívum útvonalát és a devizákat. Az `import --file` meglévő letöltést ellenőriz és rendez. A `replay --sources` forrásmappából veszi a valódi, korábbi Wise-csomagokat, és egy elszigetelt Chrome-próbaoldalon futtatja a Playwright-szekvenciát. Az éles Wise-kapcsolat próbája külön ellenőrzés.
+Több hónaphoz ismételd a `--month` opciót. A `status` visszaadja a helyi archívum útvonalát és a devizákat. Az `import --file` meglévő letöltést ellenőriz és rendez. A `replay --sources` forrásmappából veszi a valódi, korábbi Wise-csomagokat, és a Playwright saját headless tesztböngészőjében futtatja a szekvenciát. Az éles Wise-kapcsolat próbája külön ellenőrzés.
 
 A skill-distill utolsó körében az Ollama Qwen3.5 4B és a natív MLX Qwen3.5 4B egyaránt három próbát teljesített. Mindegyik próba 11 hónap 33 PDF-jét állította elő és a futás végén státuszellenőrzéssel vizsgálta a mentést. Az élő Wise-fióknál a meglévő böngészővezérléssel két korábbi hónap friss letöltése sikerült.

@@ -11,7 +11,7 @@ function row(month, id) {
 }
 
 let browser;
-before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
+before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser.close(); });
 
 test('clicks only the exact month row', async () => {

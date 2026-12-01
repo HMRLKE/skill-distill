@@ -59,3 +59,8 @@ A feladat tartós leállítása ezen a Macen:
 launchctl disable "gui/$(id -u)/local.networkx.wise-statements"
 launchctl bootout "gui/$(id -u)/local.networkx.wise-statements"
 ```
+
+
+## macOS-alkalmazásvédelem
+
+A telepített feladat egy felhasználói LaunchAgent. A jogosultsági állapotát a `status`, a Wise-kapcsolatot a `doctor --browser`, egy konkrét hónap archiválását a `run --month YYYY-MM` mutatja. A feladat a Chrome-bővítményen keresztül kapcsolódik a profilon futó böngészőhöz. A visszajátszási teszt a Playwright saját headless böngészőjét indítja. A Mac alkalmazásvédelmi figyelmeztetésénél az ütemezett futás állapotát és az `events.jsonl` utolsó eseményét érdemes ellenőrizni.
