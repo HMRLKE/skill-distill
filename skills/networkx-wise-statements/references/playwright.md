@@ -1,5 +1,7 @@
 # Helyi Playwright-futtatás
 
+A havi, modell nélküli ütemezés és költöztetés leírása a [macOS útmutatóban](launchd.md) található.
+
 A `browser/sequence.cjs` azonosítja a Networkx üzleti profilt, a havi ütemezést és az egyetlen, pontos hónaphoz tartozó Download gombot. A `wise_playwright.py` szervezi a letöltést, ellenőrzi a PDF-eket, és a számviteli év mappájában `Qn_bankok/Wise/YYYY-MM` szerint ment. A meglévő hónapokat ellenőrzi és kihagyja. A könyvelési mappák régebbi ZIP-jeit megőrzi.
 
 ## Telepítés
@@ -34,4 +36,4 @@ Modell nélkül ugyanaz a szekvencia közvetlenül futtatható.
 
 Több hónaphoz ismételd a `--month` opciót. A `status` visszaadja a helyi archívum útvonalát és a devizákat. Az `import --file` meglévő letöltést ellenőriz és rendez. A `replay --sources` forrásmappából veszi a valódi, korábbi Wise-csomagokat, és egy elszigetelt Chrome-próbaoldalon futtatja a Playwright-szekvenciát. Az éles Wise-kapcsolat próbája külön ellenőrzés.
 
-A skill-distill utolsó körében az Ollama Qwen3.5 4B és a natív MLX Qwen3.5 4B egyaránt három próbát teljesített. Mindegyik próba 11 hónap 33 PDF-jét állította elő, fájlonként egyező bájtokkal. Az élő Wise-fióknál a meglévő böngészővezérléssel két korábbi hónap friss letöltése sikerült.
+A skill-distill utolsó körében az Ollama Qwen3.5 4B és a natív MLX Qwen3.5 4B egyaránt három próbát teljesített. Mindegyik próba 11 hónap 33 PDF-jét állította elő és a futás végén státuszellenőrzéssel vizsgálta a mentést. Az élő Wise-fióknál a meglévő böngészővezérléssel két korábbi hónap friss letöltése sikerült.

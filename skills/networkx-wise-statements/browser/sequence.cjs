@@ -1,4 +1,4 @@
-async function clickMonthlyDownload(page, monthLabel) {
+async function verifyMonthlySchedule(page) {
   const account = page.getByRole('link', {
     name: 'Go to Your account page Networkx s.r.o.', exact: true,
   });
@@ -13,6 +13,10 @@ async function clickMonthlyDownload(page, monthLabel) {
       throw new Error('AMBIGUOUS_SCHEDULE');
   }
 
+}
+
+async function clickMonthlyDownload(page, monthLabel) {
+  await verifyMonthlySchedule(page);
   const label = page.getByText(monthLabel, { exact: true });
   const row = page.locator('li').filter({ has: label, visible: true });
   const button = row.getByRole('button', { name: 'Download', exact: true });
@@ -21,4 +25,4 @@ async function clickMonthlyDownload(page, monthLabel) {
   await button.click({ timeout: 5000 });
 }
 
-module.exports = { clickMonthlyDownload };
+module.exports = { clickMonthlyDownload, verifyMonthlySchedule };

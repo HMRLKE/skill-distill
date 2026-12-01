@@ -7,6 +7,8 @@ description: Download and locally archive Networkx s.r.o.'s monthly Wise bank st
 
 A helyi Ollama- vagy MLX-ügynök és a futtatható Playwright-szekvencia használata a [helyi útmutatóban](references/playwright.md) található.
 
+A havi naptári futás és a gépcserekor követendő telepítés leírása a [macOS útmutatóban](references/launchd.md) van. A helyi ütemezés közvetlenül a Playwright-futtatót használja.
+
 ## Előkészítés
 
 Futtasd a skill könyvtárából a `scripts/wise_statement.py` segédprogramot Python 3.10+ és `pypdf==7.2.0` használatával. A helyi telepítésben az interpreter a skill valódi könyvtárát tartalmazó Git-tárolón belüli `.venv/bin/python`. A `period` parancs az előző, teljes hónapot adja meg Europe/Bratislava szerint, `YYYY-MM` és angol hónapnév formában. A kézi visszamenőleges futásnál add meg a kért időszakot `--month YYYY-MM` opcióval minden hívásnál, a parancs neve előtt.

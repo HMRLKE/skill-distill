@@ -54,15 +54,15 @@ def verified_source(folder, month):
     for name in sorted(candidates(folder, month)):
         path = folder / name
         try:
-            verified.append((path, read_download(path, month)))
+            read_download(path, month)
+            verified.append(path)
         except (ValueError, RuntimeError, BadZipFile, PdfReadError):
             continue
     if not verified:
         raise ValueError(f"No verified Wise download for {month}")
-    preferred, statements = verified[0]
-    if any(other != statements for _, other in verified[1:]):
-        raise ValueError(f"Different verified downloads for {month}; give an explicit --file")
-    return preferred
+    if len(verified) != 1:
+        raise ValueError(f"Multiple verified downloads for {month}; give an explicit --file")
+    return verified[0]
 
 
 def job(month, directory):

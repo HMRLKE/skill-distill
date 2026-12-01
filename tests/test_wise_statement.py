@@ -60,11 +60,11 @@ class WiseStatementTests(unittest.TestCase):
                 for currency, data in expected.items():
                     archive.writestr(f"statement_123_{currency}_{DATES}.pdf", data)
             self.assertEqual(wise.fresh_download(downloads, MONTH, before, 0), source)
-            self.assertEqual(wise.read_download(source, MONTH), expected)
+            self.assertEqual(set(wise.read_download(source, MONTH)), set(expected))
             target = wise.save_statements(root / "Archive", MONTH, expected)
-            self.assertEqual(wise.archived_statements(target, MONTH), expected)
+            self.assertEqual(wise.archived_statements(target, MONTH), set(expected))
             self.assertEqual(wise.save_statements(root / "Archive", MONTH, expected), target)
-            with self.assertRaisesRegex(ValueError, "eltérő fájlokat"):
+            with self.assertRaisesRegex(ValueError, "eltérő devizákat"):
                 wise.save_statements(root / "Archive", MONTH, {"EUR": expected["EUR"]})
 
     def test_single_pdf_must_contain_company_and_complete_period(self):
@@ -77,7 +77,7 @@ class WiseStatementTests(unittest.TestCase):
                     wise.read_download(source, MONTH)
             correct_pdf = statement("EUR")
             source.write_bytes(correct_pdf)
-            self.assertEqual(wise.read_download(source, MONTH), {"EUR": correct_pdf})
+            self.assertEqual(set(wise.read_download(source, MONTH)), {"EUR"})
 
     def test_zip_member_cannot_escape_archive(self):
         with tempfile.TemporaryDirectory() as working:

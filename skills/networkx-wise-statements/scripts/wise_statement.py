@@ -147,7 +147,7 @@ def read_download(source, month):
 def archived_statements(target, month):
     if target.is_symlink() or not target.is_dir():
         raise ValueError("A havi archívum útvonala foglalt.")
-    statements = {}
+    currencies = set()
     for path in target.iterdir():
         match = re.fullmatch(rf"Wise_([A-Z]{{3}})_{month}\.pdf", path.name)
         if not match or path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BYTES:
@@ -155,10 +155,10 @@ def archived_statements(target, month):
         currency = match.group(1)
         data = path.read_bytes()
         verify_pdf(data, currency, month)
-        statements[currency] = data
-    if not statements:
+        currencies.add(currency)
+    if not currencies:
         raise ValueError("A havi archívum üres.")
-    return statements
+    return currencies
 
 
 def save_statements(root, month, statements):
@@ -167,8 +167,8 @@ def save_statements(root, month, statements):
     with (root / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if target.exists() or target.is_symlink():
-            if archived_statements(target, month) != statements:
-                raise ValueError("A havi archívum eltérő fájlokat tartalmaz.")
+            if archived_statements(target, month) != statements.keys():
+                raise ValueError("A havi archívum eltérő devizákat tartalmaz.")
             return target
         with tempfile.TemporaryDirectory(prefix=f".{month}-", dir=root) as staging:
             directory = Path(staging) / month

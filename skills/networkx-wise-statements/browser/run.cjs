@@ -4,7 +4,7 @@ const { join } = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { chromium } = require('playwright');
-const { clickMonthlyDownload } = require('./sequence.cjs');
+const { clickMonthlyDownload, verifyMonthlySchedule } = require('./sequence.cjs');
 
 const fixtureUrl = 'https://wise-replay.invalid/monthly';
 
@@ -77,6 +77,7 @@ async function live(jobs, url, transport) {
       await mkdir(job.directory, { recursive: true, mode: 0o700 });
     const code = [
       'async page => {',
+      verifyMonthlySchedule.toString(),
       clickMonthlyDownload.toString(),
       downloadFile.toString(),
       'const owned = await page.context().newPage();',
@@ -89,7 +90,9 @@ async function live(jobs, url, transport) {
       '  handoff = location.origin === "https://wise.com";',
       '  throw new Error("WISE_SIGN_IN_OR_WRONG_PAGE");',
       '}',
-      'for (const job of ' + JSON.stringify(jobs) + ') {',
+      'const jobs = ' + JSON.stringify(jobs) + ';',
+      'if (!jobs.length) await verifyMonthlySchedule(owned);',
+      'for (const job of jobs) {',
       '  try { await downloadFile(owned, job.label, job.directory); } catch (error) {',
       '    if (await owned.locator("input[type=password]").first().isVisible()) {',
       '      handoff = true;',

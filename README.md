@@ -2,6 +2,8 @@
 
 This fork adds [local Ollama/MLX invoice-skill evaluation](docs/LOCAL-INVOICES.md),
 including an isolated PDF decision harness and independent artifact checks.
+The [Networkx Wise automation guide](skills/networkx-wise-statements/references/launchd.md) covers local scheduling and moving the job to a new Mac.
+
 The original operator workflow is documented below.
 
 A frontier model did a task well. Can an open-weight model do the same task, given the right instructions?
